@@ -1,4 +1,4 @@
-# Système de recrutement — première tranche
+# Système de recrutement et de paie — première tranche
 
 ## Candidats de départ
 
@@ -22,20 +22,33 @@
 - Présentation : « 4 ans en applications mobiles. Simple à utiliser, sinon rien. »
 - Profil de gameplay : conception UX et cohérence produit ; rémunération plus élevée.
 
-Ces salaires et statistiques reprennent les profils de candidats définis pour le projet. Ils sont des valeurs de gameplay et non des données de marché.
+Ces salaires et statistiques sont des valeurs de gameplay.
 
-## Règles actuelles
+## Recrutement
 - Un candidat recruté est enregistré dans la sauvegarde locale.
 - Un même candidat ne peut pas être recruté deux fois.
-- L'embauche incrémente l'effectif.
-- Le salaire est ajouté aux dépenses mensuelles récurrentes.
-- Le salaire n'est pas retiré immédiatement de la trésorerie : il constitue une charge mensuelle.
-- La liste des candidats non recrutés est recalculée après chaque embauche.
-- Les valeurs de trésorerie, effectif, dépenses et candidats recrutés sont conservées après fermeture.
+- L'effectif et la masse salariale sont recalculés à partir des contrats présents dans la sauvegarde.
+- Le recrutement ne débite pas immédiatement la trésorerie : le salaire est payé à la clôture de la période mensuelle.
+- Une embauche dont la sauvegarde échoue est annulée en mémoire.
 
-## Limites à traiter dans les prochaines itérations
-- Portraits finaux des candidats et intégration des images produites.
-- Contrats, négociation salariale et date d'entrée en poste.
+## Cycle mensuel et paie
+- La campagne commence en avril 2026.
+- Le joueur déclenche manuellement la clôture depuis l'écran de gestion financière accessible après le chapitre 01.
+- Un écran de confirmation affiche la période, la masse salariale, la trésorerie avant/après paiement et le runway estimé.
+- La confirmation débite une fois la masse salariale du mois, enregistre le paiement et avance la période d'un mois.
+- La période, la trésorerie et le dernier paiement sont sauvegardés.
+- Si l'écriture de sauvegarde échoue, la clôture est annulée et les valeurs précédentes sont restaurées.
+- Si la trésorerie devient négative, le déficit est conservé et signalé comme une situation financière critique ; aucune faillite automatique n'est déclenchée à ce stade.
+
+## Calculs
+- Masse salariale mensuelle : somme des salaires positifs des employés uniques recrutés.
+- Runway estimé : trésorerie actuelle divisée par les dépenses mensuelles connues.
+- Si aucune charge mensuelle n'est connue, le runway est affiché comme non calculable (la valeur numérique interne reste à zéro).
+- À ce stade, les salaires sont les seules dépenses récurrentes simulées. Les loyers, outils, impôts, revenus et autres flux seront ajoutés dans les systèmes économiques ultérieurs.
+
+## Limites restantes
+- Contrats avec date d'entrée en poste et négociation salariale.
 - Affectation de tâches, charge de travail, moral et progression des compétences.
-- Calcul complet du runway et paiement des salaires lors du passage d'un mois.
-- Recrutement conditionné par la trésorerie et la capacité d'encadrement.
+- Revenus clients, dépenses hors salaires, taxes, investissements et financement.
+- Historique comptable complet et états financiers.
+- Tests de clôture et de sauvegarde sur appareils Android/iOS.
