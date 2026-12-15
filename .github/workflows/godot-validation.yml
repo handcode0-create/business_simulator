@@ -25,5 +25,8 @@ jobs:
       - name: Import and parse project
         run: godot --headless --editor --path . --quit
 
+      - name: Run campaign economy tests
+        run: godot --headless --path . --script res://tests/campaign_state_test.gd
+
       - name: Launch main scene
         run: godot --headless --path . --quit-after 5
