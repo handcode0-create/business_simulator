@@ -15,6 +15,7 @@ var status_label: Label
 var cash_label: Label
 var staff_label: Label
 var expenses_label: Label
+var period_label: Label
 
 func _ready() -> void:
 	selected_ambition = CampaignState.ambition_initiale
@@ -63,6 +64,7 @@ func _build_interface() -> void:
 	cash_label = _make_hud_chip(hud, "$25K")
 	staff_label = _make_hud_chip(hud, "ÉQUIPE 0")
 	expenses_label = _make_hud_chip(hud, "DÉP. $0/M")
+	period_label = _make_hud_chip(hud, "AVRIL 2026")
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hud.add_child(spacer)
@@ -171,13 +173,16 @@ func _show_stage() -> void:
 			_add_button("Terminer le chapitre 01", _finish_chapter)
 		"complete":
 			_set_dialogue("CHAPITRE 01 TERMINÉ", "NOVAMIND TECHNOLOGIES", "Notre idée a maintenant une direction, une première stratégie et un engagement de départ. Avant de passer à la suite, il faut constituer notre première équipe.")
-			status_label.text = "Progression sauvegardée · Recrutement disponible"
+			status_label.text = "Progression sauvegardée · Recrutement et gestion mensuelle disponibles"
 			_add_button("Découvrir les premiers candidats", _open_recruitment)
+			_add_button("Gestion financière · Clôturer le mois", _open_month_end)
 			_add_button("Consulter le récapitulatif", _show_summary)
 		"recruitment":
 			_show_recruitment()
 		"summary":
 			_show_summary_content()
+		"month_end":
+			_show_month_end()
 
 func _set_dialogue(title: String, speaker: String, body: String) -> void:
 	title_label.text = title
@@ -325,6 +330,47 @@ func _next_candidate() -> void:
 		candidate_index = (candidate_index + 1) % available_count
 	_show_stage()
 
+func _open_month_end() -> void:
+	stage = "month_end"
+	_show_stage()
+
+func _show_month_end() -> void:
+	var payroll := CampaignState.get_next_payroll()
+	var projected_cash := CampaignState.cash - payroll
+	var projected_runway := "non calculable" if CampaignState.monthly_expenses <= 0 else "%.1f mois" % (float(projected_cash) / float(CampaignState.monthly_expenses))
+	_set_dialogue("CLÔTURE DE " + CampaignState.get_current_period().to_upper(), "GESTION FINANCIÈRE", "Avant de passer au mois suivant, les salaires seront débités de la trésorerie.\n\nMasse salariale à payer : $%s\nTrésorerie actuelle : $%s\nTrésorerie après paiement : $%s\nRunway après clôture : %s\n\nLa confirmation enregistre le paiement et avance la période." % [
+		_format_cash(payroll),
+		_format_cash(CampaignState.cash),
+		_format_cash(projected_cash),
+		projected_runway
+	])
+	status_label.text = "Situation actuelle : %s" % CampaignState.get_financial_status()
+	_add_button("Confirmer la clôture et payer les salaires", _confirm_month_end)
+	_add_choice("Annuler · Retour", "", func():
+		stage = "complete"
+		_show_stage()
+	)
+
+func _confirm_month_end() -> void:
+	var paid_period := CampaignState.get_current_period()
+	var paid_amount := CampaignState.get_next_payroll()
+	if CampaignState.close_month():
+		_refresh_hud()
+		_set_dialogue("MOIS CLÔTURÉ", "GESTION FINANCIÈRE", "Période clôturée : %s\nSalaires versés : $%s\nTrésorerie restante : $%s\n\nLa prochaine période est %s." % [
+			paid_period,
+			_format_cash(paid_amount),
+			_format_cash(CampaignState.cash),
+			CampaignState.get_current_period()
+		])
+		status_label.text = "Situation : %s · Runway : %s" % [CampaignState.get_financial_status(), _format_runway()]
+		_clear_options()
+		_add_button("Continuer", func():
+			stage = "complete"
+			_show_stage()
+		)
+	else:
+		status_label.text = "La clôture a échoué. Aucune période n'a été débitée."
+
 func _show_summary() -> void:
 	stage = "summary"
 	_show_stage()
@@ -352,6 +398,13 @@ func _refresh_hud() -> void:
 		staff_label.text = "ÉQUIPE %d" % CampaignState.employee_count
 	if is_instance_valid(expenses_label):
 		expenses_label.text = "DÉP. $%s/M" % _format_cash(CampaignState.monthly_expenses)
+	if is_instance_valid(period_label):
+		period_label.text = CampaignState.get_current_period().to_upper()
+
+func _format_runway() -> String:
+	if CampaignState.monthly_expenses <= 0:
+		return "non calculable"
+	return "%.1f mois" % CampaignState.runway_months
 
 func _format_cash(value: int) -> String:
 	if value >= 1000:
