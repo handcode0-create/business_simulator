@@ -1,0 +1,20 @@
+# Godot generated files
+.godot/
+.import/
+.export/
+export.cfg
+export_presets.cfg
+
+# Native build outputs
+*.apk
+*.aab
+*.ipa
+*.keystore
+*.p12
+*.mobileprovision
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
