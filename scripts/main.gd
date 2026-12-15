@@ -2,10 +2,11 @@ extends Control
 
 const Chapter = preload("res://scripts/chapter_01.gd")
 const GarageView = preload("res://scripts/garage_view.gd")
+const Recruitment = preload("res://scripts/recruitment_catalog.gd")
 
 var stage := "intro"
-var current_options: Array = []
 var selected_ambition := ""
+var candidate_index := 0
 var title_label: Label
 var dialogue_label: Label
 var speaker_label: Label
@@ -13,10 +14,28 @@ var options_box: VBoxContainer
 var status_label: Label
 var cash_label: Label
 var staff_label: Label
+var expenses_label: Label
 
 func _ready() -> void:
+	selected_ambition = CampaignState.ambition_initiale
+	stage = _get_resume_stage()
 	_build_interface()
 	_show_stage()
+
+func _get_resume_stage() -> String:
+	if CampaignState.chapter_completed:
+		return "complete"
+	if bool(CampaignState.chapter_flags.get("final_event_seen", false)):
+		return "final"
+	if bool(CampaignState.chapter_flags.get("finexa_response_made", false)):
+		return "final"
+	if bool(CampaignState.chapter_flags.get("elias_proposal_made", false)):
+		return "finexa"
+	if bool(CampaignState.chapter_flags.get("orientation_selected", false)):
+		return "commitment"
+	if bool(CampaignState.chapter_flags.get("ambition_selected", false)):
+		return "secondary"
+	return "intro"
 
 func _build_interface() -> void:
 	var background := GarageView.new()
@@ -39,10 +58,11 @@ func _build_interface() -> void:
 	add_child(root)
 
 	var hud := HBoxContainer.new()
-	hud.add_theme_constant_override("separation", 10)
+	hud.add_theme_constant_override("separation", 8)
 	root.add_child(hud)
 	cash_label = _make_hud_chip(hud, "$25K")
 	staff_label = _make_hud_chip(hud, "ÉQUIPE 0")
+	expenses_label = _make_hud_chip(hud, "DÉP. $0/M")
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hud.add_child(spacer)
@@ -57,7 +77,7 @@ func _build_interface() -> void:
 	root.add_child(scene_space)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(0, 440)
+	panel.custom_minimum_size = Vector2(0, 450)
 	panel.size_flags_vertical = Control.SIZE_SHRINK_END
 	panel.add_theme_stylebox_override("panel", _panel_style())
 	root.add_child(panel)
@@ -94,7 +114,7 @@ func _make_hud_chip(parent: HBoxContainer, value: String) -> Label:
 	var label := Label.new()
 	label.text = value
 	label.add_theme_color_override("font_color", Color.WHITE)
-	label.add_theme_font_size_override("font_size", 18)
+	label.add_theme_font_size_override("font_size", 15)
 	label.add_theme_stylebox_override("normal", _chip_style())
 	parent.add_child(label)
 	return label
@@ -117,10 +137,10 @@ func _chip_style() -> StyleBox:
 	style.border_color = Color("#637783")
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(18)
-	style.content_margin_left = 14
-	style.content_margin_right = 14
-	style.content_margin_top = 7
-	style.content_margin_bottom = 7
+	style.content_margin_left = 10
+	style.content_margin_right = 10
+	style.content_margin_top = 6
+	style.content_margin_bottom = 6
 	return style
 
 func _show_stage() -> void:
@@ -133,26 +153,29 @@ func _show_stage() -> void:
 		"ambition":
 			_set_dialogue("THREE POSSIBILITIES", "ELIAS MOREL", "On ne peut pas tout développer en même temps. Quelle entreprise voulons-nous réellement construire ?")
 			for option in Chapter.ambition_options():
-				_add_choice(option["label"], option["description"], func(): _choose_ambition(option["id"]))
+				_add_choice(option.label, option.description, func(): _choose_ambition(str(option.id)))
 		"secondary":
 			_set_dialogue("DÉFINIR LES PRIORITÉS", "ELIAS MOREL", "Très bien. Maintenant, définissons notre première priorité opérationnelle.")
 			for option in Chapter.secondary_options(selected_ambition):
-				_add_choice(option["label"], "", func(): _choose_secondary(option))
+				_add_choice(str(option.label), "", func(): _choose_secondary(option))
 		"commitment":
 			_set_dialogue("THE FIRST COMMITMENT", "ELIAS MOREL", "Je ne veux pas être simplement le développeur qui passe ses nuits à coder. Si on crée cette entreprise, je veux une vraie place dans le projet.")
 			for option in Chapter.proposal_options():
-				_add_choice(option["label"], "", func(): _choose_proposal(option))
+				_add_choice(str(option.label), "", func(): _choose_proposal(option))
 		"finexa":
 			_set_dialogue("THE FIRST COMPETITOR", "ELIAS MOREL", "Finexa prépare une nouvelle initiative technologique pour les entrepreneurs américains. Ils ont des équipes et des moyens que nous n’avons pas. Tu penses vraiment qu’on peut rivaliser ?")
 			for option in Chapter.finexa_options():
-				_add_choice(option["label"], "", func(): _choose_finexa(option))
+				_add_choice(str(option.label), "", func(): _choose_finexa(option))
 		"final":
 			_set_dialogue("THE FIRST SHOCK", "ELIAS MOREL", "Le lendemain matin, une annonce de Finexa confirme qu’ils avancent sur le marché. On ne peut pas rester immobiles. Il faut transformer notre ambition en véritable projet.")
 			_add_button("Terminer le chapitre 01", _finish_chapter)
 		"complete":
-			_set_dialogue("CHAPITRE 01 TERMINÉ", "NOVAMIND TECHNOLOGIES", "Notre idée a maintenant une direction, une première stratégie et un engagement de départ. Le prochain chapitre : THE FIRST COMMITMENT.")
-			status_label.text = "Progression sauvegardée · Chapitre 02 débloqué"
-			_add_button("Revoir le récapitulatif", _show_summary)
+			_set_dialogue("CHAPITRE 01 TERMINÉ", "NOVAMIND TECHNOLOGIES", "Notre idée a maintenant une direction, une première stratégie et un engagement de départ. Avant de passer à la suite, il faut constituer notre première équipe.")
+			status_label.text = "Progression sauvegardée · Recrutement disponible"
+			_add_button("Découvrir les premiers candidats", _open_recruitment)
+			_add_button("Consulter le récapitulatif", _show_summary)
+		"recruitment":
+			_show_recruitment()
 		"summary":
 			_show_summary_content()
 
@@ -206,35 +229,35 @@ func _to_ambitions() -> void:
 func _choose_ambition(id: String) -> void:
 	selected_ambition = id
 	CampaignState.set_decision("ambition_initiale", id)
-	CampaignState.set_decision("orientation_produit", Chapter.AMBITIONS[id]["orientation"])
+	CampaignState.set_decision("orientation_produit", Chapter.AMBITIONS[id].orientation)
 	CampaignState.set_flag("ambition_selected")
 	stage = "secondary"
 	_show_stage()
 
 func _choose_secondary(option: Dictionary) -> void:
 	if selected_ambition == "billing":
-		CampaignState.set_decision("cible_commerciale", option.get("target", ""))
-		CampaignState.set_decision("strategie_initiale", option.get("target", ""))
+		CampaignState.set_decision("cible_commerciale", str(option.get("target", "")))
+		CampaignState.set_decision("strategie_initiale", str(option.get("target", "")))
 	else:
-		CampaignState.set_decision("strategie_initiale", option.get("strategy", ""))
+		CampaignState.set_decision("strategie_initiale", str(option.get("strategy", "")))
 	CampaignState.set_flag("orientation_selected")
 	stage = "commitment"
 	_show_stage()
 
 func _choose_proposal(option: Dictionary) -> void:
-	var trust: int = clampi(CampaignState.confiance_elias + int(option["trust"]), 0, 100)
+	var trust: int = clampi(CampaignState.confiance_elias + int(option.trust), 0, 100)
 	CampaignState.set_decision("confiance_elias", trust)
-	CampaignState.set_decision("accord_fondateur_elias", option["id"])
-	CampaignState.set_decision("participation_capital_elias", option["equity"])
-	CampaignState.set_decision("engagement_elias", option["engagement"])
+	CampaignState.set_decision("accord_fondateur_elias", str(option.id))
+	CampaignState.set_decision("participation_capital_elias", float(option.equity))
+	CampaignState.set_decision("engagement_elias", str(option.engagement))
 	CampaignState.set_decision("relation_elias", "excellente" if trust >= 65 else ("tendue" if trust < 50 else "moyenne"))
 	CampaignState.set_flag("elias_proposal_made")
 	stage = "finexa"
 	_show_stage()
 
 func _choose_finexa(option: Dictionary) -> void:
-	CampaignState.set_decision("attitude_face_finexa", option["id"])
-	CampaignState.set_decision("reputational_profile", option["profile"])
+	CampaignState.set_decision("attitude_face_finexa", str(option.id))
+	CampaignState.set_decision("reputational_profile", str(option.profile))
 	CampaignState.set_flag("finexa_response_made")
 	stage = "final"
 	_show_stage()
@@ -243,6 +266,63 @@ func _finish_chapter() -> void:
 	CampaignState.set_flag("final_event_seen")
 	CampaignState.complete_chapter()
 	stage = "complete"
+	_show_stage()
+
+func _open_recruitment() -> void:
+	candidate_index = 0
+	stage = "recruitment"
+	_show_stage()
+
+func _show_recruitment() -> void:
+	var candidates: Array[Dictionary] = []
+	for candidate in Recruitment.CANDIDATES:
+		if not CampaignState.has_employee(str(candidate.id)):
+			candidates.append(candidate)
+	if candidates.is_empty():
+		_set_dialogue("PREMIÈRE ÉQUIPE", "NOVAMIND TECHNOLOGIES", "Tous les candidats de cette première sélection ont été recrutés. Leur rémunération mensuelle est désormais intégrée aux dépenses de l'entreprise.")
+		status_label.text = "Employés recrutés : %d · Dépenses mensuelles : $%s" % [CampaignState.employee_count, _format_cash(CampaignState.monthly_expenses)]
+		_add_button("Retour au garage", func():
+			stage = "complete"
+			_show_stage()
+		)
+		return
+	candidate_index = clampi(candidate_index, 0, candidates.size() - 1)
+	var candidate: Dictionary = candidates[candidate_index]
+	_set_dialogue(str(candidate.name), "%s · %d ans" % [str(candidate.role), int(candidate.age)], "%s\n\n%s\n\nPoints forts : %s\nPoint de vigilance : %s\n\nVitesse %d/5   ·   Qualité %d/5   ·   Expérience %d/5" % [
+		str(candidate.summary),
+		str(candidate.background),
+		str(candidate.strength),
+		str(candidate.risk),
+		int(candidate.speed),
+		int(candidate.quality),
+		int(candidate.experience)
+	])
+	status_label.text = "Salaire : $%s / mois · Trésorerie : $%s · Dépenses actuelles : $%s / mois" % [
+		_format_cash(int(candidate.salary)),
+		_format_cash(CampaignState.cash),
+		_format_cash(CampaignState.monthly_expenses)
+	]
+	_add_button("Recruter · $%s / mois" % _format_cash(int(candidate.salary)), func(): _hire_candidate(candidate))
+	_add_choice("CV suivant", "", _next_candidate)
+	_add_choice("Retour au garage", "", func():
+		stage = "complete"
+		_show_stage()
+	)
+
+func _hire_candidate(candidate: Dictionary) -> void:
+	if CampaignState.hire_employee(candidate):
+		_refresh_hud()
+		_show_stage()
+	else:
+		status_label.text = "Ce candidat est déjà recruté ou ses données sont invalides."
+
+func _next_candidate() -> void:
+	var available_count := 0
+	for candidate in Recruitment.CANDIDATES:
+		if not CampaignState.has_employee(str(candidate.id)):
+			available_count += 1
+	if available_count > 0:
+		candidate_index = (candidate_index + 1) % available_count
 	_show_stage()
 
 func _show_summary() -> void:
@@ -270,6 +350,8 @@ func _refresh_hud() -> void:
 		cash_label.text = "$%s" % _format_cash(CampaignState.cash)
 	if is_instance_valid(staff_label):
 		staff_label.text = "ÉQUIPE %d" % CampaignState.employee_count
+	if is_instance_valid(expenses_label):
+		expenses_label.text = "DÉP. $%s/M" % _format_cash(CampaignState.monthly_expenses)
 
 func _format_cash(value: int) -> String:
 	if value >= 1000:
