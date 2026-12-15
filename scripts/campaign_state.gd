@@ -3,6 +3,13 @@ extends Node
 signal state_changed
 
 const SAVE_PATH := "user://novamind_campaign.cfg"
+const REQUIRED_CHAPTER_FLAGS := [
+	"ambition_selected",
+	"orientation_selected",
+	"elias_proposal_made",
+	"finexa_response_made",
+	"final_event_seen"
+]
 
 var cash: int = 25000
 var employee_count: int = 0
@@ -34,7 +41,7 @@ var chapter_flags: Dictionary = {
 
 func _ready() -> void:
 	load_campaign()
-	_recalculate_runway()
+	_recalculate_economy()
 
 func set_decision(key: String, value: Variant) -> void:
 	match key:
@@ -42,62 +49,95 @@ func set_decision(key: String, value: Variant) -> void:
 		"orientation_produit": orientation_produit = str(value)
 		"cible_commerciale": cible_commerciale = str(value)
 		"relation_elias": relation_elias = str(value)
-		"confiance_elias": confiance_elias = int(value)
+		"confiance_elias": confiance_elias = clampi(int(value), 0, 100)
 		"engagement_elias": engagement_elias = str(value)
 		"accord_fondateur_elias": accord_fondateur_elias = str(value)
-		"participation_capital_elias": participation_capital_elias = float(value)
+		"participation_capital_elias": participation_capital_elias = clampf(float(value), 0.0, 100.0)
 		"strategie_initiale": strategie_initiale = str(value)
 		"attitude_face_finexa": attitude_face_finexa = str(value)
 		"reputational_profile": reputational_profile = str(value)
-	_recalculate_runway()
+		_:
+			push_warning("Décision de campagne inconnue : %s" % key)
+			return
 	save_campaign()
 	state_changed.emit()
 
 func set_flag(flag: String, value: bool = true) -> void:
+	if not REQUIRED_CHAPTER_FLAGS.has(flag):
+		push_warning("Indicateur de chapitre inconnu : %s" % flag)
+		return
 	chapter_flags[flag] = value
 	save_campaign()
 	state_changed.emit()
 
 func has_employee(candidate_id: String) -> bool:
+	if candidate_id.is_empty():
+		return false
 	for employee in hired_employees:
 		if str(employee.get("id", "")) == candidate_id:
 			return true
 	return false
 
 func hire_employee(candidate: Dictionary) -> bool:
-	var candidate_id := str(candidate.get("id", ""))
-	if candidate_id.is_empty() or has_employee(candidate_id):
-		return false
+	var candidate_id := str(candidate.get("id", "")).strip_edges()
 	var salary := int(candidate.get("salary", 0))
-	if salary <= 0:
+	if candidate_id.is_empty() or has_employee(candidate_id) or salary <= 0:
 		return false
-	hired_employees.append(candidate.duplicate(true))
-	employee_count = hired_employees.size()
-	monthly_expenses += salary
-	_recalculate_runway()
-	save_campaign()
+
+	var employee := candidate.duplicate(true)
+	employee["id"] = candidate_id
+	employee["salary"] = salary
+	hired_employees.append(employee)
+	_recalculate_economy()
+
+	var save_error := save_campaign()
+	if save_error != OK:
+		hired_employees.pop_back()
+		_recalculate_economy()
+		push_error("Impossible de sauvegarder le recrutement (code %d)." % save_error)
+		return false
+
 	state_changed.emit()
 	return true
 
 func can_complete_chapter() -> bool:
-	for required_flag in ["ambition_selected", "orientation_selected", "elias_proposal_made", "finexa_response_made", "final_event_seen"]:
+	for required_flag in REQUIRED_CHAPTER_FLAGS:
 		if not bool(chapter_flags.get(required_flag, false)):
 			return false
 	return true
 
 func complete_chapter() -> void:
-	if can_complete_chapter():
-		chapter_completed = true
-		save_campaign()
-		state_changed.emit()
+	if not can_complete_chapter():
+		return
+	chapter_completed = true
+	save_campaign()
+	state_changed.emit()
 
-func _recalculate_runway() -> void:
+func _recalculate_economy() -> void:
+	var unique_employees: Array[Dictionary] = []
+	var seen_ids: Dictionary = {}
+	var total_monthly_salary := 0
+
+	for employee in hired_employees:
+		if typeof(employee) != TYPE_DICTIONARY:
+			continue
+		var employee_id := str(employee.get("id", "")).strip_edges()
+		var salary := int(employee.get("salary", 0))
+		if employee_id.is_empty() or salary <= 0 or seen_ids.has(employee_id):
+			continue
+		seen_ids[employee_id] = true
+		unique_employees.append(employee)
+		total_monthly_salary += salary
+
+	hired_employees = unique_employees
+	employee_count = hired_employees.size()
+	monthly_expenses = total_monthly_salary
 	if monthly_expenses > 0:
 		runway_months = float(cash) / float(monthly_expenses)
 	else:
 		runway_months = 0.0
 
-func save_campaign() -> void:
+func save_campaign() -> Error:
 	var config := ConfigFile.new()
 	config.set_value("economy", "cash", cash)
 	config.set_value("economy", "employee_count", employee_count)
@@ -105,24 +145,67 @@ func save_campaign() -> void:
 	config.set_value("economy", "hired_employees", hired_employees)
 	config.set_value("campaign", "chapter_id", chapter_id)
 	config.set_value("campaign", "chapter_completed", chapter_completed)
-	for key in ["ambition_initiale", "orientation_produit", "cible_commerciale", "relation_elias", "confiance_elias", "engagement_elias", "accord_fondateur_elias", "participation_capital_elias", "strategie_initiale", "attitude_face_finexa", "reputational_profile"]:
+	for key in [
+		"ambition_initiale", "orientation_produit", "cible_commerciale",
+		"relation_elias", "confiance_elias", "engagement_elias",
+		"accord_fondateur_elias", "participation_capital_elias",
+		"strategie_initiale", "attitude_face_finexa", "reputational_profile"
+	]:
 		config.set_value("decisions", key, get(key))
 	config.set_value("chapter", "flags", chapter_flags)
-	config.save(SAVE_PATH)
+	return config.save(SAVE_PATH)
 
 func load_campaign() -> void:
 	var config := ConfigFile.new()
-	if config.load(SAVE_PATH) != OK:
+	var load_error := config.load(SAVE_PATH)
+	if load_error != OK:
+		if load_error != ERR_FILE_NOT_FOUND:
+			push_warning("Sauvegarde NovaMind illisible (code %d). Une nouvelle campagne sera initialisée." % load_error)
 		return
+
 	cash = int(config.get_value("economy", "cash", cash))
-	employee_count = int(config.get_value("economy", "employee_count", employee_count))
-	monthly_expenses = int(config.get_value("economy", "monthly_expenses", monthly_expenses))
-	hired_employees = config.get_value("economy", "hired_employees", hired_employees)
-	employee_count = hired_employees.size()
 	chapter_id = str(config.get_value("campaign", "chapter_id", chapter_id))
 	chapter_completed = bool(config.get_value("campaign", "chapter_completed", chapter_completed))
-	for key in ["ambition_initiale", "orientation_produit", "cible_commerciale", "relation_elias", "confiance_elias", "engagement_elias", "accord_fondateur_elias", "participation_capital_elias", "strategie_initiale", "attitude_face_finexa", "reputational_profile"]:
+
+	var loaded_employees: Variant = config.get_value("economy", "hired_employees", [])
+	hired_employees.clear()
+	if loaded_employees is Array:
+		for employee in loaded_employees:
+			if employee is Dictionary:
+				hired_employees.append(employee.duplicate(true))
+
+	for key in [
+		"ambition_initiale", "orientation_produit", "cible_commerciale",
+		"relation_elias", "confiance_elias", "engagement_elias",
+		"accord_fondateur_elias", "participation_capital_elias",
+		"strategie_initiale", "attitude_face_finexa", "reputational_profile"
+	]:
 		if config.has_section_key("decisions", key):
-			set(key, config.get_value("decisions", key))
-	chapter_flags = config.get_value("chapter", "flags", chapter_flags)
-	_recalculate_runway()
+			set_decision_without_save(key, config.get_value("decisions", key))
+
+	var loaded_flags: Variant = config.get_value("chapter", "flags", {})
+	chapter_flags = {
+		"ambition_selected": false,
+		"orientation_selected": false,
+		"elias_proposal_made": false,
+		"finexa_response_made": false,
+		"final_event_seen": false
+	}
+	if loaded_flags is Dictionary:
+		for flag in REQUIRED_CHAPTER_FLAGS:
+			chapter_flags[flag] = bool(loaded_flags.get(flag, false))
+	_recalculate_economy()
+
+func set_decision_without_save(key: String, value: Variant) -> void:
+	match key:
+		"ambition_initiale": ambition_initiale = str(value)
+		"orientation_produit": orientation_produit = str(value)
+		"cible_commerciale": cible_commerciale = str(value)
+		"relation_elias": relation_elias = str(value)
+		"confiance_elias": confiance_elias = clampi(int(value), 0, 100)
+		"engagement_elias": engagement_elias = str(value)
+		"accord_fondateur_elias": accord_fondateur_elias = str(value)
+		"participation_capital_elias": participation_capital_elias = clampf(float(value), 0.0, 100.0)
+		"strategie_initiale": strategie_initiale = str(value)
+		"attitude_face_finexa": attitude_face_finexa = str(value)
+		"reputational_profile": reputational_profile = str(value)
