@@ -22,6 +22,7 @@ var participation_capital_elias: float = 0.0
 var strategie_initiale: String = ""
 var attitude_face_finexa: String = ""
 var reputational_profile: String = "visionnaire"
+var hired_employees: Array[Dictionary] = []
 
 var chapter_flags: Dictionary = {
 	"ambition_selected": false,
@@ -57,6 +58,27 @@ func set_flag(flag: String, value: bool = true) -> void:
 	save_campaign()
 	state_changed.emit()
 
+func has_employee(candidate_id: String) -> bool:
+	for employee in hired_employees:
+		if str(employee.get("id", "")) == candidate_id:
+			return true
+	return false
+
+func hire_employee(candidate: Dictionary) -> bool:
+	var candidate_id := str(candidate.get("id", ""))
+	if candidate_id.is_empty() or has_employee(candidate_id):
+		return false
+	var salary := int(candidate.get("salary", 0))
+	if salary <= 0:
+		return false
+	hired_employees.append(candidate.duplicate(true))
+	employee_count = hired_employees.size()
+	monthly_expenses += salary
+	_recalculate_runway()
+	save_campaign()
+	state_changed.emit()
+	return true
+
 func can_complete_chapter() -> bool:
 	for required_flag in ["ambition_selected", "orientation_selected", "elias_proposal_made", "finexa_response_made", "final_event_seen"]:
 		if not bool(chapter_flags.get(required_flag, false)):
@@ -80,6 +102,7 @@ func save_campaign() -> void:
 	config.set_value("economy", "cash", cash)
 	config.set_value("economy", "employee_count", employee_count)
 	config.set_value("economy", "monthly_expenses", monthly_expenses)
+	config.set_value("economy", "hired_employees", hired_employees)
 	config.set_value("campaign", "chapter_id", chapter_id)
 	config.set_value("campaign", "chapter_completed", chapter_completed)
 	for key in ["ambition_initiale", "orientation_produit", "cible_commerciale", "relation_elias", "confiance_elias", "engagement_elias", "accord_fondateur_elias", "participation_capital_elias", "strategie_initiale", "attitude_face_finexa", "reputational_profile"]:
@@ -94,6 +117,8 @@ func load_campaign() -> void:
 	cash = int(config.get_value("economy", "cash", cash))
 	employee_count = int(config.get_value("economy", "employee_count", employee_count))
 	monthly_expenses = int(config.get_value("economy", "monthly_expenses", monthly_expenses))
+	hired_employees = config.get_value("economy", "hired_employees", hired_employees)
+	employee_count = hired_employees.size()
 	chapter_id = str(config.get_value("campaign", "chapter_id", chapter_id))
 	chapter_completed = bool(config.get_value("campaign", "chapter_completed", chapter_completed))
 	for key in ["ambition_initiale", "orientation_produit", "cible_commerciale", "relation_elias", "confiance_elias", "engagement_elias", "accord_fondateur_elias", "participation_capital_elias", "strategie_initiale", "attitude_face_finexa", "reputational_profile"]:
